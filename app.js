@@ -126,7 +126,6 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 3200);
 }
 
-const gmapsPlace = (lat, lon, name) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name ? `${name} @${lat},${lon}` : `${lat},${lon}`)}`;
 const gmapsNav = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
 
 // ---------- discover ----------
@@ -226,6 +225,25 @@ async function scan(ids) {
   }
 }
 
+// Google's embedded map is the only free view of its ratings. It leaves the rating out below 400x300,
+// so it is drawn at that size and scaled down to the popup's width.
+const RATE_W = 400, RATE_H = 300;
+const popWidth = () => Math.min(320, innerWidth - 64);
+function ratingCard(lat, lon, name) {
+  if (!navigator.onLine) return '';
+  const k = popWidth() / RATE_W;
+  const src = `https://www.google.com/maps?q=${encodeURIComponent(name)}&ll=${lat},${lon}&z=17&hl=${{ en: 'en', zh: 'zh-CN', ms: 'ms' }[lang]}&output=embed`;
+  return `<div class="rate" style="height:${Math.round(RATE_H * k)}px"><span>${tr('pop.rateLoading')}</span>
+    <iframe width="${RATE_W}" height="${RATE_H}" style="transform:scale(${k})" title="${tr('pop.reviews')}" src="${esc(src)}"></iframe></div>
+    <p class="ratenote">${tr('pop.rateNote')}</p>`;
+}
+// worked out at each opening, as the panel may have been opened or closed since
+function popOptions() {
+  const phone = innerWidth <= 700;
+  const beside = !phone && !$('#panel').classList.contains('hidden');
+  return { minWidth: popWidth(), maxWidth: popWidth(), autoPanPaddingTopLeft: [beside ? 396 : 10, phone ? 56 : 10], autoPanPaddingBottomRight: [10, phone ? 84 : 10] };
+}
+
 function addBlip(c, tags, lat, lon, i) {
   const name = localName(tags);
   const icon = L.divIcon({
@@ -234,6 +252,7 @@ function addBlip(c, tags, lat, lon, i) {
   });
   const m = L.marker([lat, lon], { icon, title: name }).addTo(found[c.id]);
   m.bindPopup(() => {
+    Object.assign(m.getPopup().options, popOptions());
     const el = document.createElement('div');
     el.className = 'pop';
     el.style.setProperty('--c', c.color);
@@ -252,9 +271,9 @@ function addBlip(c, tags, lat, lon, i) {
       <div class="actions">
         <button class="main" data-save>${tr('pop.save')}</button>
         <button data-nav>${tr('pop.navigate')}</button>
-        <a href="${gmapsPlace(lat, lon, name)}" target="_blank" rel="noopener" title="${tr('pop.reviews.title')}">${tr('pop.reviews')}</a>
         ${site}
-      </div>`;
+      </div>
+      ${ratingCard(lat, lon, tags.name || name)}`;
     el.querySelector('[data-nav]').onclick = () => navigateTo({ lat, lon, name });
     el.querySelector('[data-save]').onclick = () => {
       addPin({ name, cat: c.id, lat, lon, note: '', ...(tags.opening_hours && { hours: tags.opening_hours }) });
@@ -286,6 +305,7 @@ function drawPin(pin) {
   });
   const m = L.marker([pin.lat, pin.lon], { icon, title: pin.name, zIndexOffset: 1000 }).addTo(pinLayer);
   m.bindPopup(() => {
+    Object.assign(m.getPopup().options, popOptions());
     const el = document.createElement('div');
     el.className = 'pop';
     el.style.setProperty('--c', c.color);
@@ -295,13 +315,13 @@ function drawPin(pin) {
       ${pin.hours ? `<p>🕒 ${esc(fmtHours(pin.hours))}</p>` : ''}
       <div class="actions">
         <button class="main" data-nav>${tr('pop.navigate')}</button>
-        <a href="${gmapsPlace(pin.lat, pin.lon, pin.name)}" target="_blank" rel="noopener">Google Maps</a>
         <button data-visit>${tr(pin.visited ? 'pop.notVisited' : 'pop.visited')}</button>
         <button data-del>${tr('pop.remove')}</button>
         <button data-itin>${tr('pop.addItin')}</button>
         ${pin.hours ? '' : `<button data-hours>${tr('pop.getHours')}</button>`}
       </div>
-      <select data-cat title="${tr('pop.changeCat')}">${CATS.map(k => `<option value="${k.id}" ${k.id === c.id ? 'selected' : ''}>${k.icon} ${k.label}</option>`).join('')}</select>`;
+      <select data-cat title="${tr('pop.changeCat')}">${CATS.map(k => `<option value="${k.id}" ${k.id === c.id ? 'selected' : ''}>${k.icon} ${k.label}</option>`).join('')}</select>
+      ${ratingCard(pin.lat, pin.lon, pin.name)}`;
     el.querySelector('[data-cat]').onchange = e => {
       pin.cat = e.target.value;
       pin.manual = true;
@@ -738,6 +758,7 @@ function setPanelHidden(hide) {
   $('#panel').classList.toggle('hidden', hide);
   document.body.classList.toggle('panel-hidden', hide);
 }
+map.on('popupopen', () => { if (innerWidth <= 700) setPanelHidden(true); });
 $('#panelToggle').addEventListener('click', () => setPanelHidden(!$('#panel').classList.contains('hidden')));
 
 // phone: swipe the panel down to tuck it away, swipe up (or tap the title bar) to bring it back
