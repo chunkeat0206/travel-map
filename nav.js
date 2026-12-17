@@ -99,6 +99,13 @@ function endNav() {
 
 const activeMode = () => navMode;
 
+// Waze links take one destination each, so a route with several stops gets one link per stop
+function wazeLinks() {
+  const link = (p, label) => `<a href="https://www.waze.com/ul?ll=${p.lat}%2C${p.lon}&navigate=yes" target="_blank" rel="noopener">${esc(label)}</a>`;
+  if (nav.pts.length === 2) return `<div class="waze">${link(nav.pts[1], tr('nav.waze'))}</div>`;
+  return `<div class="waze many"><small>${tr('nav.wazeStops')}</small>${nav.pts.slice(1).map((p, i) => link(p, `${i + 2}. ${p.name || ''}`)).join('')}</div>`;
+}
+
 function showPanel(body) {
   const panel = $('#navPanel');
   const last = nav.pts.at(-1);
@@ -109,6 +116,7 @@ function showPanel(body) {
     <h3>➤ ${esc(title)}</h3>
     <small>${tr(nav.fromGps ? 'nav.fromGps' : nav.pts.length > 2 ? 'nav.fromFirst' : 'nav.fromPoint')}</small>
     <div class="modes">${MODES.map(k => `<button data-mode="${k}" class="${k === mode ? 'on' : ''}">${MODE_ICON[k]} ${tr('nav.' + k)}</button>`).join('')}</div>
+    ${mode === 'drive' ? wazeLinks() : ''}
     ${body}
     <button class="end">${tr('nav.end')}</button>`;
   panel.hidden = false;

@@ -426,7 +426,8 @@ $('#pinList').addEventListener('click', e => {
   map.once('moveend', () => pinMarkers[id]?.openPopup());
 });
 
-function openPinForm(latlng) {
+function openPinForm(latlng, name = '') {
+  if (innerWidth <= 700) $('#placeCard').hidden = true;
   const el = document.createElement('form');
   el.className = 'pop';
   el.innerHTML = `
@@ -441,12 +442,16 @@ function openPinForm(latlng) {
     addPin({ name: f.get('name').trim(), cat: f.get('cat'), note: f.get('note').trim(), lat: latlng.lat, lon: latlng.lng, manual: true });
     map.closePopup();
   };
+  el.querySelector('[name=name]').value = name;
+  if (name) el.querySelector('[name=cat]').value = guessCat(name);
   L.popup().setLatLng(latlng).setContent(el).openOn(map);
   setTimeout(() => el.querySelector('input').focus(), 50);
 }
 
-function setPlacing(on) {
+let placingName = '';
+function setPlacing(on, name = '') {
   placing = on;
+  placingName = name;
   document.body.classList.toggle('placing', on);
   $('#addPinBtn').classList.toggle('armed', on);
   $('#addPinBtn').textContent = tr(on ? 'drop.armed' : 'drop');
@@ -454,10 +459,15 @@ function setPlacing(on) {
 $('#addPinBtn').addEventListener('click', () => setPlacing(!placing));
 map.on('click', e => {
   if (!placing) return;
+  const name = placingName;
   setPlacing(false);
-  openPinForm(e.latlng);
+  openPinForm(e.latlng, name);
 });
-map.on('contextmenu', e => openPinForm(e.latlng));
+map.on('contextmenu', e => {
+  const name = placingName;
+  if (placing) setPlacing(false);
+  openPinForm(e.latlng, name);
+});
 
 $('#exportBtn').addEventListener('click', () => {
   const a = document.createElement('a');
@@ -601,17 +611,64 @@ async function geocode(name) {
 }
 
 // ---------- search / fly to ----------
+async function findPlaces(q) {
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&polygon_geojson=1&polygon_threshold=0.01&extratags=1&accept-language=${NOM_LANG[lang]}&q=${encodeURIComponent(q)}`);
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+
+// "4.5921, 101.0853" or a full Google Maps link
+function parseCoords(q) {
+  const m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(q) || /[@=](-?\d+\.\d+),(-?\d+\.\d+)/.exec(q)
+    || /^\(?\s*(-?\d{1,2}\.\d+)\s*[,\s]\s*(-?\d{1,3}\.\d+)\s*\)?$/.exec(q);
+  return m && validCoord(+m[1], +m[2]) ? L.latLng(+m[1], +m[2]) : null;
+}
+
+// Shorter versions of a search that found nothing, most specific first
+function widerQueries(q) {
+  const parts = q.replace(/\b\d{5,6}\b/g, '').split(/[,，]/).map(s => s.trim()).filter(s => /[^\d\s\-/]/.test(s));
+  const out = [];
+  if (parts.length > 1) {
+    if (parts.length > 3) parts.slice(0, 2).forEach(p => out.push([p, ...parts.slice(-2)].join(', ')));
+    for (let i = 1; i < parts.length; i++) out.push(parts.slice(i).join(', '));
+  } else {
+    const words = q.split(/\s+/);
+    for (const n of [3, 2, 1]) if (words.length > n) out.push(words.slice(-n).join(' '));
+  }
+  return [...new Set(out)].filter(s => s !== q).slice(0, 4);
+}
+
+// Only streets and areas count here: another hotel or shop with a similar name would be misleading
+async function findNearby(q) {
+  for (const w of widerQueries(q)) {
+    await new Promise(r => setTimeout(r, 1100));
+    const hits = (await findPlaces(w)).filter(p => ['place', 'boundary', 'highway'].includes(p.category));
+    if (hits.length) return hits.slice(0, 3);
+  }
+  return [];
+}
+
+let searchNo = 0;
 $('#searchForm').addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('#searchInput').value.trim();
   if (!q) return;
   const list = $('#searchResults');
+  const mine = ++searchNo;
+  const at = parseCoords(q);
+  if (at) {
+    list.innerHTML = '';
+    if (innerWidth <= 700) setPanelHidden(true);
+    map.setView(at, 17);
+    return openPinForm(at);
+  }
   list.innerHTML = `<li><small>${tr('search.searching')}</small></li>`;
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&polygon_geojson=1&polygon_threshold=0.01&extratags=1&accept-language=${NOM_LANG[lang]}&q=${encodeURIComponent(q)}`);
-    const places = await res.json();
-    if (!places.length) { list.innerHTML = `<li><small>${tr('search.none')}</small></li>`; return; }
-    list.innerHTML = '';
+    let places = await findPlaces(q);
+    const missing = !places.length;
+    if (missing) places = await findNearby(q);
+    if (mine !== searchNo) return;
+    list.innerHTML = missing ? `<li class="note"><small>${esc(tr(places.length ? 'search.missing' : 'search.none', { q }))}</small><small>${tr('search.tip')}</small></li>` : '';
     // regions (countries, states, cities) before stations, shops and other single buildings
     const isRegion = p => (p.category === 'boundary' || p.category === 'place' ? 0 : 1);
     places.sort((a, b) => isRegion(a) - isRegion(b));
@@ -619,11 +676,18 @@ $('#searchForm').addEventListener('submit', async e => {
       const [head, ...rest] = p.display_name.split(', ');
       const li = document.createElement('li');
       li.innerHTML = `${esc(head)}<small>${esc(rest.join(', '))}</small>`;
-      li.onclick = () => { list.innerHTML = ''; flyToPlace(p); };
+      li.onclick = () => {
+        list.innerHTML = '';
+        flyToPlace(p);
+        if (!missing) return;
+        if (innerWidth <= 700) setPanelHidden(true);
+        setPlacing(true, q.slice(0, 80));
+        toast(tr('search.place'));
+      };
       list.appendChild(li);
     });
-    if (places.length === 1) list.firstChild.click();
-  } catch { list.innerHTML = `<li><small>${tr('search.fail')}</small></li>`; }
+    if (!missing && places.length === 1) list.firstChild.click();
+  } catch { if (mine === searchNo) list.innerHTML = `<li><small>${tr('search.fail')}</small></li>`; }
 });
 
 // Places like Tokyo or France own far-away islands; framing the full boundary lands in open ocean,
