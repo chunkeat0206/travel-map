@@ -73,7 +73,7 @@ L.control.zoom({ position: 'bottomright' }).addTo(map);
 let theme = store.get('tm.theme', 'night');
 const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &middot; <a href="https://overturemaps.org">Overture</a>',
 }).addTo(map);
 document.body.classList.toggle('day', theme === 'day');
 
@@ -96,7 +96,7 @@ const LABEL_KEYS = {
     }
     const gl = L.maplibreGL({
       style,
-      attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &middot; <a href="https://overturemaps.org">Overture</a>',
     }).addTo(map);
     gl.getMaplibreMap().once('idle', () => map.removeLayer(tiles));
   } catch {}
@@ -158,6 +158,7 @@ $('#rescanBtn').addEventListener('click', () => {
   scan([...active]);
 });
 $('#clearBtn').addEventListener('click', () => {
+  searchLayer.clearLayers();
   active.clear();
   CATS.forEach(c => found[c.id].clearLayers());
   $('#rescanBtn').classList.remove('nudge');
@@ -244,13 +245,13 @@ function popOptions() {
   return { minWidth: popWidth(), maxWidth: popWidth(), autoPanPaddingTopLeft: [beside ? 396 : 10, phone ? 56 : 10], autoPanPaddingBottomRight: [10, phone ? 84 : 10] };
 }
 
-function addBlip(c, tags, lat, lon, i) {
+function addBlip(c, tags, lat, lon, i, layer = found[c.id]) {
   const name = localName(tags);
   const icon = L.divIcon({
     className: '', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12],
     html: `<div class="blip" style="--c:${c.color};animation-delay:${Math.min(i * 6, 900)}ms">${c.icon}</div>`,
   });
-  const m = L.marker([lat, lon], { icon, title: name }).addTo(found[c.id]);
+  const m = L.marker([lat, lon], { icon, title: name }).addTo(layer);
   m.bindPopup(() => {
     Object.assign(m.getPopup().options, popOptions());
     const el = document.createElement('div');
@@ -282,6 +283,7 @@ function addBlip(c, tags, lat, lon, i) {
     };
     return el;
   });
+  return m;
 }
 
 // ---------- my pins ----------
@@ -658,14 +660,30 @@ function widerQueries(q) {
   return [...new Set(out)].filter(s => s !== q).slice(0, 4);
 }
 
+const isArea = p => ['place', 'boundary', 'highway'].includes(p.category);
+const asFound = p => {
+  const name = p.name || p.display_name.split(', ')[0];
+  return { name, lat: +p.lat, lon: +p.lon, cat: classify({ [p.category]: p.type, ...p.extratags }) || guessCat(name), tags: { ...p.extratags, name } };
+};
+
 // Only streets and areas count here: another hotel or shop with a similar name would be misleading
 async function findNearby(q) {
   for (const w of widerQueries(q)) {
     await new Promise(r => setTimeout(r, 1100));
-    const hits = (await findPlaces(w)).filter(p => ['place', 'boundary', 'highway'].includes(p.category));
+    const hits = (await findPlaces(w)).filter(isArea);
     if (hits.length) return hits.slice(0, 3);
   }
   return [];
+}
+
+// Businesses missing from OpenStreetMap: look near the area named in the search, then around the map's centre
+async function findBusiness(q, area) {
+  try {
+    const near = area ? await ovSearch(q, +area.lat, +area.lon, area.display_name) : [];
+    if (near.length || map.getZoom() < 11) return near;
+    const c = map.getCenter();
+    return await ovSearch(q, c.lat, c.lng, area?.display_name);
+  } catch { return []; }
 }
 
 let searchNo = 0;
@@ -687,7 +705,23 @@ $('#searchForm').addEventListener('submit', async e => {
     let places = await findPlaces(q);
     const missing = !places.length;
     if (missing) places = await findNearby(q);
+    const shops = missing ? await findBusiness(q, places[0]) : [];
     if (mine !== searchNo) return;
+    if (shops.length) {
+      list.innerHTML = '';
+      shops.forEach(f => {
+        const li = document.createElement('li');
+        li.innerHTML = `${CAT[f.cat].icon} ${esc(f.name)}<small>${esc(f.address)}</small>`;
+        li.onclick = () => {
+          list.innerHTML = '';
+          if (places[0]) setPlaceFilter(places[0]);
+          showFound(f);
+        };
+        list.appendChild(li);
+      });
+      if (shops.length === 1) list.firstChild.click();
+      return;
+    }
     list.innerHTML = missing ? `<li class="note"><small>${esc(tr(places.length ? 'search.missing' : 'search.none', { q }))}</small><small>${tr('search.tip')}</small></li>` : '';
     // regions (countries, states, cities) before stations, shops and other single buildings
     const isRegion = p => (p.category === 'boundary' || p.category === 'place' ? 0 : 1);
@@ -698,6 +732,8 @@ $('#searchForm').addEventListener('submit', async e => {
       li.innerHTML = `${esc(head)}<small>${esc(rest.join(', '))}</small>`;
       li.onclick = () => {
         list.innerHTML = '';
+        if (!missing && !isArea(p)) return showFound(asFound(p));
+        searchLayer.clearLayers();
         flyToPlace(p);
         if (!missing) return;
         if (innerWidth <= 700) setPanelHidden(true);

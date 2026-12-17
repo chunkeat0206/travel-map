@@ -1,7 +1,7 @@
 // Keeps a copy of the app's own files so it opens without a connection. Map tiles, search and routes still need the network.
 const CACHE = 'waypoint-v1';
 const SHELL = [
-  './', 'index.html', 'style.css', 'i18n.js', 'app.js', 'itinerary.js', 'extras.js', 'nav.js', 'drive.js', 'more.js',
+  './', 'index.html', 'style.css', 'i18n.js', 'app.js', 'itinerary.js', 'extras.js', 'nav.js', 'drive.js', 'more.js', 'places.js', 'places-lib.js',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
 ];
 const LIBS = [
