@@ -257,7 +257,7 @@ $('#addDay').addEventListener('click', () => {
   dayIdx = t.days.length - 1;
   saveTrips();
   renderItin();
-  $('#dayList').scrollTop = $('#dayList').scrollHeight;
+  $('#dayList').lastElementChild?.scrollIntoView({ block: 'nearest' });
 });
 $('#tripSelect').addEventListener('change', e => {
   tripId = e.target.value;

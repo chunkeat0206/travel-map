@@ -793,22 +793,47 @@ $('#themeBtn').addEventListener('click', () => {
 function setPanelHidden(hide) {
   $('#panel').classList.toggle('hidden', hide);
   document.body.classList.toggle('panel-hidden', hide);
+  if (hide) setPanelTall(false);
 }
+function setPanelTall(tall) { $('#panel').classList.toggle('tall', tall); }
+// phone: make room for the map when a place card or a route opens
+function onShown(id, fn) {
+  new MutationObserver(() => { if (!$(id).hidden && innerWidth <= 700) fn(); }).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+}
+onShown('#placeCard', () => setPanelTall(false));
+onShown('#navPanel', () => setPanelHidden(true));
+$('#rescanBtn').addEventListener('click', () => setPanelTall(false));
 map.on('popupopen', () => { if (innerWidth <= 700) setPanelHidden(true); });
 $('#panelToggle').addEventListener('click', () => setPanelHidden(!$('#panel').classList.contains('hidden')));
 
-// phone: swipe the panel down to tuck it away, swipe up (or tap the title bar) to bring it back
+// phone: the panel rests at three heights (tucked away, half, tall) and swipes move it between them
 (() => {
   const panel = $('#panel'), bar = panel.querySelector('header');
   const PEEK = 62;
   let drag = null;
   const phone = () => innerWidth <= 700;
-  const hidden = () => panel.classList.contains('hidden');
-  const move = px => { panel.style.transform = `translateY(${Math.max(0, Math.min(panel.offsetHeight - PEEK, px))}px)`; };
-  const finish = (dy, wasHidden, tap) => {
-    panel.style.transition = panel.style.transform = '';
-    if (Math.abs(dy) > 40) setPanelHidden(dy > 0);
-    else if (tap && Math.abs(dy) < 6) setPanelHidden(!wasHidden);
+  const state = () => panel.classList.contains('hidden') ? 'hidden' : panel.classList.contains('tall') ? 'tall' : 'half';
+  const begin = () => {
+    const from = state();
+    const half = innerHeight * 0.62, full = innerHeight - 72;
+    return { from, half, full, start: { hidden: PEEK, half, tall: full }[from], dy: 0 };
+  };
+  // below half height the panel slides, above it the panel grows
+  const move = d => {
+    const shown = Math.max(PEEK, Math.min(d.full, d.start - d.dy));
+    panel.style.transition = 'none';
+    panel.style.height = `${Math.max(d.half, shown)}px`;
+    panel.style.transform = `translateY(${Math.max(0, d.half - shown)}px)`;
+  };
+  const finish = (d, tap) => {
+    panel.style.transition = panel.style.transform = panel.style.height = '';
+    const shown = d.start - d.dy;
+    let to = d.from;
+    if (d.dy < -40) to = d.from === 'hidden' && shown < d.half + 60 ? 'half' : 'tall';
+    else if (d.dy > 40) to = d.from === 'tall' && shown > d.half - 60 ? 'half' : 'hidden';
+    else if (tap && Math.abs(d.dy) < 6) to = d.from === 'half' ? 'hidden' : 'half';
+    setPanelHidden(to === 'hidden');
+    setPanelTall(to === 'tall');
   };
   // a list inside the panel that is scrolled part-way keeps the swipe for its own scrolling
   const scrolledInside = el => {
@@ -818,11 +843,12 @@ $('#panelToggle').addEventListener('click', () => setPanelHidden(!$('#panel').cl
 
   panel.addEventListener('touchstart', e => {
     if (!phone() || e.touches.length !== 1) return;
-    const onBar = !!e.target.closest('header');
+    const onBar = !!e.target.closest('header'), free = !scrolledInside(e.target), d = begin();
     drag = {
-      y: e.touches[0].clientY, x: e.touches[0].clientX, dy: 0, wasHidden: hidden(), active: false,
-      onBar, tap: (onBar || hidden()) && !e.target.closest('select, button'),
-      canHide: onBar || !(scrolledInside(e.target) || e.target.closest('input, select, textarea')),
+      ...d, y: e.touches[0].clientY, x: e.touches[0].clientX, active: false,
+      tap: (onBar || d.from === 'hidden') && !e.target.closest('select, button'),
+      up: d.from === 'hidden' || (d.from === 'half' && (onBar || free)),
+      down: onBar || d.from === 'hidden' || (free && !e.target.closest('input, select, textarea')),
     };
   }, { passive: true });
 
@@ -833,20 +859,18 @@ $('#panelToggle').addEventListener('click', () => setPanelHidden(!$('#panel').cl
     if (!drag.active) {
       if (Math.abs(drag.dy) < 8) return;
       const vertical = Math.abs(drag.dy) > Math.abs(t.clientX - drag.x);
-      const wanted = drag.wasHidden ? true : (drag.onBar || (drag.dy > 0 && drag.canHide));
-      if (!vertical || !wanted) { drag = null; return; }
+      if (!vertical || !(drag.dy < 0 ? drag.up : drag.down)) { drag = null; return; }
       drag.active = true;
-      panel.style.transition = 'none';
     }
     e.preventDefault();
-    move((drag.wasHidden ? panel.offsetHeight - PEEK : 0) + drag.dy);
+    move(drag);
   }, { passive: false });
 
   const touchEnd = () => {
     if (!drag) return;
     const d = drag;
     drag = null;
-    finish(d.dy, d.wasHidden, d.tap);
+    finish(d, d.tap);
   };
   panel.addEventListener('touchend', touchEnd);
   panel.addEventListener('touchcancel', touchEnd);
@@ -855,20 +879,19 @@ $('#panelToggle').addEventListener('click', () => setPanelHidden(!$('#panel').cl
   let mouse = null;
   bar.addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch' || !phone() || e.target.closest('select, button')) return;
-    mouse = { y: e.clientY, dy: 0, wasHidden: hidden() };
+    mouse = { ...begin(), y: e.clientY };
     try { bar.setPointerCapture(e.pointerId); } catch {}
-    panel.style.transition = 'none';
   });
   bar.addEventListener('pointermove', e => {
     if (!mouse) return;
     mouse.dy = e.clientY - mouse.y;
-    move((mouse.wasHidden ? panel.offsetHeight - PEEK : 0) + mouse.dy);
+    move(mouse);
   });
   const mouseEnd = () => {
     if (!mouse) return;
     const m = mouse;
     mouse = null;
-    finish(m.dy, m.wasHidden, true);
+    finish(m, true);
   };
   bar.addEventListener('pointerup', mouseEnd);
   bar.addEventListener('pointercancel', mouseEnd);

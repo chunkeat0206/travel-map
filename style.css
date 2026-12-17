@@ -397,3 +397,13 @@ body.day #shareBox p.warn { color: #9a6700; }
 #shareBox .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 #shareBox .actions > * { flex: 1 1 auto; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--line); background: none; color: var(--text); font-size: 13px; text-align: center; text-decoration: none; cursor: pointer; }
 #shareBox .actions .main { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+/* phone: taller panel, and the itinerary scrolls as one page */
+@media (max-width: 700px) {
+  #panel { gap: 10px; transition: transform 0.3s ease, height 0.3s ease; }
+  #panel.tall { height: calc(100% - 72px); }
+  #locateBtn, #gpsHud { z-index: 999; }
+  #tabItin { overflow-y: auto; overscroll-behavior: contain; margin-right: -8px; padding-right: 8px; }
+  #tabItin > * { flex: none; }
+  #dayList { overflow: visible; margin-right: 0; padding-right: 0; }
+}
