@@ -332,19 +332,51 @@ function tripAsText(t) {
   return lines.join('\n');
 }
 
-$('#tripCopy').addEventListener('click', async () => {
-  const text = tripAsText(curTrip());
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const ta = Object.assign(document.createElement('textarea'), { value: text });
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
-  }
-  toast(tr('toast.copied'));
-});
+async function copyOut(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  // older route, still allowed in some browsers that refuse the one above
+  const ta = Object.assign(document.createElement('textarea'), { value: text });
+  (document.querySelector('dialog[open]') || document.body).appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
+}
+
+// Copies at once, then shows the text with ways to send it, so sharing works even where copying is blocked
+async function shareBox(title, text) {
+  document.querySelector('#shareBox')?.remove();
+  const box = Object.assign(document.createElement('dialog'), { id: 'shareBox' });
+  box.innerHTML = `
+    <h3>${esc(title)}</h3>
+    <p></p>
+    <textarea readonly rows="4"></textarea>
+    <div class="actions">
+      <button class="main" data-copy>${tr('share.copy')}</button>
+      <a href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener">WhatsApp</a>
+      ${navigator.share ? `<button data-share>${tr('share.more')}</button>` : ''}
+      <button data-close>${tr('info.close')}</button>
+    </div>`;
+  const area = box.querySelector('textarea');
+  area.value = text;
+  const copy = async () => {
+    const ok = await copyOut(text);
+    box.querySelector('p').textContent = tr(ok ? 'share.copied' : 'share.blocked');
+    box.querySelector('p').className = ok ? 'ok' : 'warn';
+    if (!ok) { area.focus(); area.select(); }
+  };
+  box.querySelector('[data-copy]').onclick = copy;
+  box.querySelector('[data-share]')?.addEventListener('click', () => navigator.share({ text }).catch(() => {}));
+  box.querySelector('[data-close]').onclick = () => box.close();
+  box.onclick = e => { if (e.target === box) box.close(); };
+  box.onclose = () => box.remove();
+  document.body.appendChild(box);
+  box.showModal();
+  await copy();
+}
+
+$('#tripCopy').addEventListener('click', () => shareBox(curTrip().name || tr('trip.default'), tripAsText(curTrip())));
 
 function tripData(t) {
   const used = new Set(t.days.flatMap(d => d.stops.map(s => s.pin)));
@@ -371,9 +403,9 @@ async function unpackTrip(code) {
 
 $('#tripLink').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}#trip=${await packTrip(tripData(curTrip()))}`;
-  try { await navigator.clipboard.writeText(url); } catch { return toast(tr('toast.linkFail')); }
   const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  toast(tr(local ? 'toast.linkLocal' : 'toast.linkCopied'));
+  if (local) toast(tr('toast.linkLocal'));
+  shareBox(curTrip().name || tr('trip.default'), url);
 });
 
 async function openTripFromLink() {

@@ -95,6 +95,8 @@ const STR = {
     'search.place': 'Tap the map where it is to save the pin',
     'pop.rateLoading': 'Loading rating from Google…',
     'pop.rateNote': 'Rating from Google. If none shows, tap the place on this small map.',
+    'share.copy': '📋 Copy', 'share.more': '📤 Share…', 'share.copied': '✓ Copied — paste it into any chat, or send it below',
+    'share.blocked': 'This browser blocks copying. The text is selected: press Ctrl+C, or hold it and tap Copy.',
     'info.population': 'Population', 'info.more': 'Read more on Wikipedia', 'info.close': 'Close',
   },
   zh: {
@@ -187,6 +189,8 @@ const STR = {
     'search.place': '点击地图上的位置以保存标记',
     'pop.rateLoading': '正在从 Google 加载评分…',
     'pop.rateNote': '评分来自 Google。若未显示，请点小地图上的地点。',
+    'share.copy': '📋 复制', 'share.more': '📤 分享…', 'share.copied': '✓ 已复制——可贴到任何聊天，或用下方按钮发送',
+    'share.blocked': '此浏览器禁止复制。文字已选中：请按 Ctrl+C，或长按后点复制。',
     'info.population': '人口', 'info.more': '在维基百科阅读更多', 'info.close': '关闭',
   },
   ms: {
@@ -279,6 +283,8 @@ const STR = {
     'search.place': 'Ketik lokasinya pada peta untuk simpan pin',
     'pop.rateLoading': 'Memuatkan penilaian dari Google…',
     'pop.rateNote': 'Penilaian dari Google. Jika tiada, ketik tempat itu pada peta kecil ini.',
+    'share.copy': '📋 Salin', 'share.more': '📤 Kongsi…', 'share.copied': '✓ Disalin — tampal dalam mana-mana sembang, atau hantar di bawah',
+    'share.blocked': 'Pelayar ini menyekat salinan. Teks telah dipilih: tekan Ctrl+C, atau tekan lama dan ketik Salin.',
     'info.population': 'Penduduk', 'info.more': 'Baca lagi di Wikipedia', 'info.close': 'Tutup',
   },
 };
