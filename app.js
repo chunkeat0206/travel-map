@@ -226,17 +226,56 @@ async function scan(ids) {
   }
 }
 
-// Google's embedded map is the only free view of its ratings. It leaves the rating out below 400x300,
-// so it is drawn at that size and scaled down to the popup's width.
-const RATE_W = 400, RATE_H = 300;
+// Google's embedded map is the only free view of its ratings, and it leaves the rating out below 400x300.
+// It is drawn at that size and all but its place card (name, rating, review count) is cropped away.
+const RATE_W = 400, RATE_H = 300, CARD = { x: 9, y: 8, w: 228, h: 120 };
 const popWidth = () => Math.min(320, innerWidth - 64);
+let photoSeq = 0;
 function ratingCard(lat, lon, name) {
   if (!navigator.onLine) return '';
-  const k = popWidth() / RATE_W;
+  const id = `ph${++photoSeq}`;
+  setTimeout(() => showPhotos(id, lat, lon, name));
   const src = `https://www.google.com/maps?q=${encodeURIComponent(name)}&ll=${lat},${lon}&z=17&hl=${{ en: 'en', zh: 'zh-CN', ms: 'ms' }[lang]}&output=embed`;
-  return `<div class="rate" style="height:${Math.round(RATE_H * k)}px"><span>${tr('pop.rateLoading')}</span>
-    <iframe width="${RATE_W}" height="${RATE_H}" style="transform:scale(${k})" title="${tr('pop.reviews')}" src="${esc(src)}"></iframe></div>
+  return `<div class="photos" id="${id}"></div>
+    <div class="rate" style="width:${CARD.w}px;height:${CARD.h}px"><span>${tr('pop.rateLoading')}</span>
+    <iframe width="${RATE_W}" height="${RATE_H}" style="left:${-CARD.x}px;top:${-CARD.y}px" title="${tr('pop.reviews')}" src="${esc(src)}"></iframe></div>
     <p class="ratenote">${tr('pop.rateNote')}</p>`;
+}
+
+// Free photos from Wikimedia Commons: taken close by, or named after the place
+const photoCache = new Map();
+const PLAIN = /^(the|restoran|restaurant|kedai|kopi|kopitiam|hotel|cafe|kafe|taman|jalan|lorong|pasar|temple|tokong|masjid|kuil|muzium|museum|old|new|town|and)$/;
+async function findPhotos(lat, lon, name) {
+  const words = name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2 && !PLAIN.test(w));
+  if (!words.length) return [];
+  const ask = async q => {
+    const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&prop=imageinfo&iiprop=url&iiurlwidth=320&' + new URLSearchParams(q);
+    const data = await (await fetch(url)).json();
+    return Object.values(data.query?.pages || {}).sort((x, y) => (x.index || 0) - (y.index || 0));
+  };
+  const [near, named] = await Promise.all([
+    ask({ generator: 'geosearch', ggsnamespace: 6, ggsradius: 250, ggslimit: 30, ggscoord: `${lat}|${lon}` }).catch(() => []),
+    ask({ generator: 'search', gsrnamespace: 6, gsrlimit: 12, gsrsearch: words.slice(0, 3).join(' ') }).catch(() => []),
+  ]);
+  // a nearby photo must carry the place's own name, or it is most likely of the building next door
+  const has = (p, n) => words.slice(0, n).every(w => p.title.toLowerCase().includes(w));
+  const seen = new Set();
+  return [...near.filter(p => has(p, 1)), ...named.filter(p => has(p, 2))]
+    .filter(p => /\.(jpe?g|png|webp)$/i.test(p.title) && p.imageinfo?.[0]?.thumburl && !seen.has(p.title) && seen.add(p.title))
+    .slice(0, 8)
+    .map(p => ({ thumb: p.imageinfo[0].thumburl, page: p.imageinfo[0].descriptionurl, title: p.title.replace(/^File:|\.\w+$/g, '') }));
+}
+async function showPhotos(id, lat, lon, name) {
+  const key = `${name}|${lat.toFixed(4)}|${lon.toFixed(4)}`;
+  if (!photoCache.has(key)) photoCache.set(key, findPhotos(lat, lon, name).catch(() => []));
+  const list = await photoCache.get(key), box = document.getElementById(id);
+  if (!box || !list.length) return;
+  box.innerHTML = list.map(p => `<a href="${esc(p.page)}" target="_blank" rel="noopener" title="${esc(p.title)}"><img src="${esc(p.thumb)}" alt="${esc(p.title)}" loading="lazy"></a>`).join('')
+    + `<small>${tr('pop.photoNote')}</small>`;
+  box.classList.add('on');
+  // update() would run the popup's content function again and wipe the photos
+  const pop = map._popup;
+  if (pop?._container) { pop._updateLayout(); pop._updatePosition(); pop._adjustPan(); }
 }
 // worked out at each opening, as the panel may have been opened or closed since
 function popOptions() {
